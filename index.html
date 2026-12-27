@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Donde vuelve a florecer la nieve</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 50% 78%,#102137,#03050f 65%,#020307);color:#fff;font-family:Georgia,serif;overflow:hidden}
+main{height:100vh;height:100dvh;display:grid;place-items:center;isolation:isolate}
+canvas{mix-blend-mode:screen;position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
+button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
+#touch{position:absolute;inset:0;border:0;background:transparent;width:100%;user-select:none;-webkit-tap-highlight-color:transparent}
+#touch:disabled{cursor:default}
+#prompt{position:absolute;bottom:max(4%,env(safe-area-inset-bottom));left:0;right:0;font:500 clamp(15px,2.1vh,21px) system-ui;text-shadow:0 1px 6px black;transition:opacity .45s}
+#touch:disabled #prompt{opacity:0}
+#dots{display:block;font:17px Georgia;letter-spacing:10px;margin:10px 0 0 10px;color:#d0efff}
+article{position:relative;text-align:center;
+ background:radial-gradient(ellipse at 48% 36%,#fffcf1 10%,#f8ead1 77%,#e1bf8f),
+ linear-gradient(110deg,#f2c999,#fff9ee);
+ border:1px solid #b8915b;outline:1px solid #be925e99;outline-offset:-10px;
+ box-shadow:0 15px 75px #000a,0 0 110px #ffad7b22;
+ border-radius:3px;animation:appear 1.1s ease both}
+#gift{width:min(92vw,480px);max-height:92dvh;overflow:auto;overscroll-behavior:contain;
+ font-size:clamp(16px,2.2dvh,20px);padding:1.5em clamp(24px,7vw,40px);scrollbar-width:thin}
+h1,.love{font:italic 2em/1.12 Georgia,serif;margin:.35em 0;color:#842d45;text-align:center}
+p{color:#492d35;font-size:1em;line-height:1.47;margin:.8em auto;text-align:center;text-wrap:balance}
+#again{font:500 .78em system-ui;letter-spacing:.02em;padding:.88em 1.6em;border-radius:2em;background:#762841;border:1px solid #9e4a5d;color:#fff7e2;box-shadow:0 4px 14px #60223329}
+#again:hover{background:#913551}
+#ornament{display:flex;align-items:center;justify-content:center;gap:12px;color:#ac713b;font-size:1.1em}
+#ornament::before,#ornament::after{content:"";width:25%;height:1px;background:linear-gradient(90deg,transparent,#af8250)}
+#ornament::after{transform:rotate(180deg)}
+#fire{z-index:3;mix-blend-mode:normal;object-fit:fill}
+#gift.burning{pointer-events:none;animation:none;overflow:hidden;box-shadow:none}
+#gift.burning button{opacity:0;transition:opacity .25s}
+#gift:focus{outline:1px solid #be925e99}
+@keyframes appear{from{opacity:0;transform:translateY(20px) scale(.88)}}
+@media(prefers-reduced-motion:reduce){article{animation:none}}
+</style>
+<main>
+ <canvas width="576" height="1024" aria-hidden="true"></canvas>
+ <button id="touch" disabled><span id="prompt" aria-live="polite"><span id="hint"></span><span id="dots" aria-hidden="true"></span></span></button>
+ <article hidden id="gift" tabindex="-1" aria-labelledby="title">
+  <div id="ornament">✧　❄　✧</div>
+  <h1 id="title">Amor mío,</h1>
+  <p>sé que esta Navidad nos tocó estar lejos y aunque el sueño me venció, nunca dejé de pensar en ti ni un solo instante.</p>
+  <p>Eres un encanto de mujer y, a pesar de la distancia, siempre te siento cerca; pensarte es un verdadero abrazo al corazón.</p>
+  <p>Deseo de todo corazón que hayas tenido un día lleno de paz y muchísima felicidad, y le pido a la vida y dios poder compartir muchas Navidades más juntos.</p>
+  <p class="love">¡Te amo!</p>
+  <button id="again">Volver a florecer</button>
+ </article>
+ <canvas id="fire" hidden aria-hidden="true"></canvas>
+</main>
+<script>
+
+const canvas = document.querySelector('canvas');
+const ctx = canvas.getContext('2d');
+const touch = document.querySelector('#touch');
+const hint = document.querySelector('#hint');
+const dots = document.querySelector('#dots');
+const gift = document.querySelector('#gift');
+const again = document.querySelector('#again');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const W=576, H=1024, tau=Math.PI*2;
+const bouquet = document.createElement('canvas');
+const density=Math.min(2.5,Math.max(1.5,(devicePixelRatio||1)*Math.min(innerWidth/W,innerHeight/H)));
+const resolution=Math.ceil(W*density)/W;
+canvas.width=bouquet.width=Math.round(W*resolution);
+canvas.height=bouquet.height=Math.round(H*resolution);
+ctx.scale(resolution,resolution);
+const art=bouquet.getContext('2d');
+art.scale(resolution,resolution);
+const rand=(a,b)=>a+Math.random()*(b-a);
+function ease(x){
+  x=Math.min(1,Math.max(0,x));
+  return x*x*(3-2*x);
+}
+const flakes=Array.from({length:310},()=>({
+  x:rand(0,W),y:rand(0,H),speed:rand(18,84),r:rand(.35,1.65),a:rand(0,tau)
+}));
+let start, phase, hits, lastHit, pieces, cracks;
+function restart(){
+  gift.hidden=true;
+  touch.hidden=false;
+  touch.disabled=true;
+  hint.textContent=dots.textContent='';
+  phase='growing';
+  hits=0;
+  lastHit=-10000;
+  pieces=[]; cracks=[];
+  start=performance.now();
+}
+function guide(){
+  hint.textContent=['Toca tres veces para romper el hielo','Dos toques más','Un último toque'][hits];
+  dots.textContent='●'.repeat(hits)+'○'.repeat(3-hits);
+}
+function crack(x,y){
+  for(let ray=0;ray<8;ray++){
+    let a=tau*ray/8+rand(-.3,.3),px=x,py=y;
+    const path=new Path2D();
+    path.moveTo(x,y);
+    for(let j=0;j<9;j++){
+      const angle=a+rand(-.49,.49),length=rand(9,25);
+      px+=Math.cos(angle)*length; py+=Math.sin(angle)*length;
+      path.lineTo(px,py);
+      if(j===3 || j===6){
+        const b=angle+rand(.5,1.2);
+        path.lineTo(px+28*Math.cos(b),py+28*Math.sin(b));
+        path.moveTo(px,py);
+      }
+    }
+    cracks.push(path);
+  }
+}
+function shatter(x,y){
+  const grid=Array.from({length:15},(_,j)=>Array.from({length:9},(_,i)=>[
+    i*72+(i>0&&i<8?rand(-24,24):0),j*74+(j>0&&j<14?rand(-23,23):0)
+  ]));
+  for(let row=0;row<14;row++) for(let col=0;col<8;col++){
+    const a=grid[row][col],b=grid[row][col+1],c=grid[row+1][col],d=grid[row+1][col+1];
+    for(const tri of [[a,b,c],[b,c,d]]){
+      const cx=tri.reduce((s,p)=>s+p[0],0)/3, cy=tri.reduce((s,p)=>s+p[1],0)/3;
+      const path=new Path2D();
+      path.moveTo(...tri[0]);path.lineTo(...tri[1]);path.lineTo(...tri[2]);path.closePath();
+      const left=Math.min(...tri.map(p=>p[0]))-1,top=Math.min(...tri.map(p=>p[1]))-1;
+      const width=Math.max(...tri.map(p=>p[0]))-left+1,height=Math.max(...tri.map(p=>p[1]))-top+1;
+      if(top<75 || top>905)continue;
+      pieces.push({cx,cy,path,left,top,width,height,vx:(cx-x)*.9+rand(-160,160),vy:(cy-y)*.53-rand(50,310),spin:rand(-5,5)});
+    }
+  }
+}
+touch.addEventListener('click',event=>{
+  if(phase!=='frozen')return;
+  const scale=Math.min(innerWidth/W,canvas.clientHeight/H);
+  const x=event.detail?Math.max(86,Math.min(490,(event.clientX-innerWidth/2)/scale+288)):288;
+  const y=event.detail?Math.max(240,Math.min(800,(event.clientY-canvas.clientHeight/2)/scale+512)):420;
+  lastHit=performance.now();
+  crack(x,y);
+  hits++;
+  if(hits<3){guide();return;}
+  phase='breaking';touch.hidden=true;
+  shatter(x,y);
+});
+const fire=document.querySelector('#fire');
+const flame=fire.getContext('2d');
+let burnTime=0, reborn=false;
+const freezeAt=9, winter=19;
+const sky=document.createElement('canvas');
+sky.width=W;sky.height=H;
+const night=sky.getContext('2d');
+function paintSky(){
+  night.fillStyle='#020308';night.fillRect(0,0,W,H);
+  night.save();night.translate(288,882);night.scale(1,.26);
+  const pool=night.createRadialGradient(0,0,0,0,0,316);
+  pool.addColorStop(0,'#9bc5ef');pool.addColorStop(.4,'#36547c');pool.addColorStop(1,'#101b3500');
+  night.fillStyle=pool;night.fillRect(-320,-320,640,640);night.restore();
+  const aura=night.createRadialGradient(288,410,10,288,410,440);
+  aura.addColorStop(0,'#54274866');aura.addColorStop(.63,'#3020494d');aura.addColorStop(1,'#09082100');
+  night.fillStyle=aura;night.fillRect(0,0,W,H);
+  for(let i=0;i<520;i++){
+    night.fillStyle='rgba(225,208,255,'+rand(.11,.6)+')';
+    night.fillRect(rand(0,W),rand(0,840),rand(.4,1.7),1);
+  }
+}
+function constellation(t){
+  const alpha=ease((t-3)/2)*(1-ease((t-10)/4));
+  if(alpha<=0)return;
+  ctx.save();
+  ctx.globalAlpha=alpha;ctx.lineWidth=.8;ctx.strokeStyle='#f6ca8d80';
+  ctx.beginPath();
+  for(let i=0;i<=26;i++){
+    const a=tau*i/26;
+    const x=288+3.6*16*Math.sin(a)**3;
+    const y=90-3.4*(13*Math.cos(a)-5*Math.cos(2*a)-2*Math.cos(3*a)-Math.cos(4*a));
+    ctx.lineTo(x,y);
+    const r=1.5+Math.sin(t*2+i*.6);
+    ctx.fillStyle='#ffdfab';ctx.fillRect(x-r/2,y-r/2,r,r);
+  }
+  ctx.stroke();ctx.restore();
+}
+const embers=Array.from({length:220},()=>({
+  u:Math.random(),birth:rand(0,2.55),wind:rand(-80,80),speed:rand(42,155),
+  radius:rand(.6,2.6),phase:rand(0,tau)
+}));
+function ignite(){
+  if(gift.hidden || phase==='burning')return;
+  if(reduced){restart();return;}
+  phase='burning';
+  burnTime=performance.now();
+  gift.classList.add('burning');
+  fire.hidden=false;
+  reborn=true;
+}
+again.addEventListener('click',ignite);
+function emberEdge(u,sec){
+  const spread=1.21*sec/3.15;
+  const char=.09*Math.abs(2*u-1)**3+.025*Math.sin(18*u+sec*3)
+    +.021*Math.sin(43*u-sec*5)+.008*Math.cos(117*u+sec*8);
+  return 1.02-spread-char*ease(sec/.4);
+}
+function burn(now){
+  const sec=Math.max(0,(now-burnTime)/1000);
+  if(sec>=4.25){
+    fire.hidden=true;
+    gift.classList.remove('burning');
+    gift.style.clipPath='';
+    restart();
+    return;
+  }
+  const w=fire.clientWidth||innerWidth,h=fire.clientHeight||innerHeight;
+  const ratio=Math.min(3,Math.max(1.5,devicePixelRatio||1));
+  if(fire.width!==Math.round(w*ratio)||fire.height!==Math.round(h*ratio)){
+    fire.width=Math.round(w*ratio);fire.height=Math.round(h*ratio);
+  }
+  flame.setTransform(ratio,0,0,ratio,0,0);
+  flame.clearRect(0,0,w,h);
+  const rect=gift.getBoundingClientRect();
+  const clip=['0% 0%','100% 0%'];
+  const edge=new Path2D();
+  const samples=Math.ceil(rect.width);
+  for(let i=samples;i>=0;i--){
+    const u=i/samples,level=emberEdge(u,sec);
+    clip.push((u*100)+'% '+Math.max(0,level)*100+'%');
+    const x=rect.left+u*rect.width,y=rect.top+level*rect.height;
+    if(i===samples)edge.moveTo(x,y);else edge.lineTo(x,y);
+  }
+  gift.style.clipPath='polygon('+clip.join(',')+')';
+  flame.save();
+  flame.globalAlpha=ease(sec/.24)*(1-ease((sec-2.43)/.52));
+  flame.lineJoin='round';flame.lineCap='round';
+  flame.shadowColor='#ff6316';flame.shadowBlur=27*ratio;
+  flame.strokeStyle='#893119';flame.lineWidth=8;flame.stroke(edge);
+  flame.shadowBlur=0;
+  // Cintas de fuego que se curvan con una corriente común.
+  for(let band=0;band<2;band++){
+    const count=band?21:15;
+    for(let i=0;i<=count;i++){
+      const u=(i+.23*Math.sin(i*7.3))/count;
+      const x=rect.left+u*rect.width,y=rect.top+rect.height*emberEdge(u,sec);
+      if(y<rect.top-3)continue;
+      const sway=Math.sin(sec*4.1+u*13);
+      const wave=.5+.5*Math.sin(6*sec-22*u+Math.sin(u*39-sec*3));
+      const length=(band?21:47)+(band?34:65)*wave;
+      const width=rect.width/count*(band ? .88:1.07);
+      const lean=length*(.25*sway+.12*Math.sin(7*sec+i));
+      const tip=x+lean, bend=x-lean*.55;
+      const glow=flame.createLinearGradient(x,y+4,x,y-length);
+      glow.addColorStop(0,band?'#fffde0':'#ffa324e0');
+      glow.addColorStop(.24,band?'#ffcf52d9':'#ff6c11bd');
+      glow.addColorStop(.64,band?'#ff8e2066':'#ff49124f');
+      glow.addColorStop(1,'#ff370000');
+      flame.beginPath();flame.moveTo(x-width,y+2);
+      flame.bezierCurveTo(x-width*1.1,y-length*.38,bend+width*.08,y-length*.43,tip,y-length);
+      flame.bezierCurveTo(bend+width*.53,y-length*.47,x+width*1.24,y-length*.32,x+width,y+2);
+      flame.closePath();flame.fillStyle=glow;flame.fill();
+    }
+  }
+  flame.shadowBlur=13*ratio;flame.shadowColor='#ffae24';
+  flame.lineWidth=3;flame.strokeStyle='#fff3b6';flame.stroke(edge);
+  flame.restore();
+  const root=h/2+365*Math.min(w/W,h/H);
+  flame.globalCompositeOperation='lighter';
+  for(const e of embers){
+    const age=sec-e.birth;
+    if(age<0)continue;
+    const pull=ease((sec-2.35-.25*Math.cos(e.phase))/1.55);
+    const x=rect.left+e.u*rect.width+e.wind*age+Math.sin(age*4+e.phase)*18;
+    const y=rect.top+rect.height*emberEdge(e.u,e.birth)-age*e.speed;
+    const px=x*(1-pull)+(w/2+12*Math.sin(e.phase))*pull;
+    const py=y*(1-pull)+root*pull;
+    flame.globalAlpha=(1-ease((sec-3.86)/.39))*(.64+.34*Math.cos(age*8+e.phase));
+    const ember=flame.createRadialGradient(px,py,0,px,py,e.radius*3);
+    ember.addColorStop(0,pull>.8?'#fff7d4':'#ffdc88');
+    ember.addColorStop(.36,'#ff962fbd');ember.addColorStop(1,'#ff550000');
+    flame.fillStyle=ember;
+    flame.beginPath();flame.arc(px,py,e.radius*3,0,tau);flame.fill();
+  }
+  flame.globalAlpha=1;flame.globalCompositeOperation='source-over';
+}
+// El hielo avanza desde la raíz hasta el borde de cada tépalo.
+const lilies=[
+  {x:300,y:318,size:155,lean:.17,spin:-.22,delay:2.05,freeze:14.75,seed:1},
+  {x:159,y:529,size:117,lean:-.48,spin:.33,delay:2.95,freeze:13.15,seed:4},
+  {x:417,y:556,size:106,lean:.52,spin:-.15,delay:3.8,freeze:12.88,seed:8}
+];
+const frostAt=(t,arrival)=>ease((t-arrival+1.4)/1.4);
+function tint(a,b,v){
+  return 'rgb('+a.map((c,i)=>Math.round(c+(b[i]-c)*v)).join(',')+')';
+}
+function stemPoint(f,t,u){
+  const ice=frostAt(t,freezeAt+1.4+(f.freeze-freezeAt-1.4)*u);
+  const breeze=(15*Math.sin(1.45*t+f.seed)+6*Math.sin(2.48*t-u))*u*u*(1-ice);
+  return [288+(f.x-288)*u**1.38+Math.sin(Math.PI*u)*16*Math.cos(f.seed)+breeze,
+          874-(874-f.y)*u,ice];
+}
+function stem(f,t){
+  const grown=ease((t-.16)/f.delay);
+  const g=art.createLinearGradient(0,874,0,f.y);
+  for(let j=0;j<=16;j++){
+    const u=j/16;
+    g.addColorStop(u,tint([49,147,125],[177,231,255],stemPoint(f,t,u)[2]));
+  }
+  art.beginPath();
+  for(let j=0;j<=44;j++){
+    const [x,y]=stemPoint(f,t,grown*j/44);
+    art.lineTo(x,y);
+  }
+  art.lineWidth=6;art.strokeStyle=g;art.stroke();
+  art.lineWidth=1.3;art.strokeStyle='#efffffaa';art.stroke();
+  for(let j=0;j<4;j++){
+    const u=.16+j*.139;
+    const scale=ease((grown-u)*4);
+    if(!scale)continue;
+    const [x,y,ice]=stemPoint(f,t,u);
+    const side=(j%2?1:-1)*(f.seed===4?-1:1);
+    const length=(102+33*Math.sin(j+f.seed))*scale;
+    art.save();art.translate(x,y);
+    art.rotate(side*(.75+.22*Math.cos(f.seed*j)+.11*Math.sin(t*2+j)*(1-ice)));
+    const leaf=art.createLinearGradient(-15,0,15,0);
+    leaf.addColorStop(0,tint([16,49,61],[60,110,162],ice));
+    leaf.addColorStop(.49,tint([52,160,132],[185,235,255],ice));
+    leaf.addColorStop(.51,tint([16,102,90],[109,162,210],ice));
+    leaf.addColorStop(1,tint([105,202,151],[225,252,255],ice));
+    art.fillStyle=leaf;art.beginPath();art.moveTo(0,0);
+    art.bezierCurveTo(-22*scale,-length*.28,-9*scale,-length*.7,12*scale,-length);
+    art.bezierCurveTo(0,-length*.72,34*scale,-length*.45,0,0);art.fill();
+    art.restore();
+  }
+}
+function tepal(f,t,k,open){
+  const outer=k%2,phase=f.seed+k*2.39;
+  const finish=f.freeze+2.85+.7*Math.sin(phase);
+  const length=f.size*(outer ? .91:1.04)*(1+.075*Math.sin(phase));
+  const points=[];
+  const fill=art.createLinearGradient(0,0,0,-length);
+  const angle=f.spin+k*tau/6;
+  const spread=.14+.86*open;
+  art.save();
+  art.rotate(Math.atan2(Math.sin(angle)*spread,Math.cos(angle)*spread+1-open));
+  for(let j=0;j<=40;j++){
+    const u=j/40;
+    const ice=frostAt(t,f.freeze+(finish-f.freeze)*u);
+    const swing=(1-ice)*Math.sin(1.96*t+phase-u*1.9);
+    const curve=length*u*u*(.15*Math.sin(phase)+.095*swing+.055*Math.sin(u*6+phase));
+    const y=-length*u*(.54+.46*open+.045*swing*u);
+    const width=length*(outer ? .228:.297)*Math.sin(Math.PI*u**1.22)**.84*(.28+.72*open);
+    const ripple=width*(.095+.028*swing)*Math.sin(23*u+phase+1.3*swing);
+    points.push([curve,y,width+ripple,width-.7*ripple,ice]);
+    if(j%4===0){
+      const warm=u<.2?[255,187,76]:u<.4?[255,233,188]:u<.8?
+        (outer?[208,66,126]:[253,136,167]):[255,218,219];
+      fill.addColorStop(u,tint(warm,outer?[100,170,217]:[177,224,249],ice));
+    }
+  }
+  art.beginPath();
+  for(const [x,y,w] of points)art.lineTo(x-w,y);
+  for(let j=40;j>=0;j--){const [x,y,,w]=points[j];art.lineTo(x+w,y);}
+  art.closePath();art.fillStyle=fill;art.fill();
+  art.strokeStyle=tint([255,209,198],[226,252,255],points[40][4]);art.lineWidth=1.4;art.stroke();
+  art.clip();
+  silk(points,1);
+  for(let j=0;j<26;j++){
+    const [x,y,w,,ice]=points[7+(j*7)%19];
+    const p=x+w*.79*Math.sin(j*8.3+phase);
+    art.fillStyle=tint([153,41,82],[237,255,255],ice);
+    art.beginPath();art.ellipse(p,y,.65+(j%3)*.32,1.7,.12,0,tau);art.fill();
+  }
+  art.restore();
+}
+function lily(f,t){
+  const age=t-f.delay;
+  if(age<0)return;
+  const [x,y,ice]=stemPoint(f,t,1);
+  art.save();art.translate(x,y);
+  art.rotate(f.lean+.1*Math.sin(1.9*t+f.seed)*(1-ice));
+  const size=.05+.95*ease(age/2.6);
+  art.scale(size,size*.92);
+  for(const k of [1,3,5,0,2,4]){
+    tepal(f,t,k,ease((age-.22*Math.sin(k+f.seed))/3.3));
+  }
+  const open=ease((age-.55)/2.3);
+  const core=frostAt(t,f.freeze+.9);
+  const gold=tint([255,187,37],[186,240,255],core);
+  const halo=art.createRadialGradient(0,0,0,0,0,f.size*.32);
+  halo.addColorStop(0,gold);halo.addColorStop(1,'transparent');
+  art.fillStyle=halo;art.fillRect(-55,-55,110,110);
+  for(let j=0;j<7;j++){
+    const a=j*tau/7;
+    const dx=f.size*open*(.21*Math.cos(a)+.025*Math.sin(t*3+j)*(1-core));
+    const dy=f.size*open*(-.21+.14*Math.sin(a));
+    art.beginPath();art.moveTo(0,0);art.quadraticCurveTo(dx*.25,dy*.8,dx,dy);
+    art.strokeStyle='#fff3bc';art.lineWidth=1.8;art.stroke();
+    art.beginPath();art.ellipse(dx,dy,6,2.8,a*.42,0,tau);
+    art.fillStyle=gold;art.shadowBlur=7;art.shadowColor=gold;art.fill();art.shadowBlur=0;
+    art.strokeStyle=tint([172,83,12],[255,255,255],core);art.lineWidth=.9;art.stroke();
+  }
+  art.restore();
+}
+// Las caras del hielo y los tépalos comparten el mismo relieve y nervadura.
+function silk(points, strength){
+  art.save();
+  art.globalAlpha*=strength;
+  art.beginPath();
+  for(const [x,y,l] of points)art.lineTo(x-l,y);
+  for(let i=points.length-1;i>=0;i--){
+    const [x,y,,r]=points[i];art.lineTo(x+r,y);
+  }
+  art.closePath();art.fillStyle='#fff8fc29';art.fill();
+  art.beginPath();
+  for(const [x,y] of points)art.lineTo(x,y);
+  for(let i=points.length-1;i>=0;i--){
+    const [x,y,,r]=points[i];art.lineTo(x+r,y);
+  }
+  art.closePath();art.fillStyle='#28235b44';art.fill();
+  for(let n=-3;n<=3;n++){
+    art.beginPath();
+    for(const [x,y,l,r] of points)art.lineTo(x+(n<0?l:r)*n/4,y);
+    art.lineWidth=n===0?1.65:.72;
+    art.strokeStyle=n===0?'#fffdeeeb':'#fffcff73';art.stroke();
+  }
+  art.restore();
+}
+const crystals=[
+  [264,171,663,24],[321,465,683,24],[274,229,733,18],[300,382,719,15],
+  [237,108,788,17],[343,447,777,18],[260,181,794,20],[321,405,801,17],
+  [236,142,840,13],[326,462,843,12],[284,245,798,12],[299,334,807,14],
+  [281,200,840,11],[298,390,846,12],[289,279,830,9]
+];
+function crystalBed(t,front){
+  const frozen=ease((t-freezeAt)/5);
+  crystals.forEach(([base,x,y,width],i)=>{
+    if((i>=6)!==front)return;
+    const growth=ease((t-i*.047)/1.65);
+    if(!growth)return;
+    const length=Math.hypot(x-base,877-y);
+    art.save();art.translate(base,877);art.rotate(Math.atan2(x-base,877-y));
+    art.scale(Math.sqrt(growth),growth);
+    const contour=[];
+    for(let j=0;j<=32;j++){
+      const u=j/32, taper=u<.74?.47+.53*Math.sin(2.3*u):(.99*(1-u)/.26);
+      const shift=width*.14*Math.sin(Math.PI*u+i)*Math.sin(Math.PI*u);
+      contour.push([shift,-length*u,width*taper,width*taper*(.84+.12*u)]);
+    }
+    const fill=art.createLinearGradient(0,0,0,-length);
+    fill.addColorStop(0,'#aacfe2');fill.addColorStop(.2,'#659ec3');
+    fill.addColorStop(.65,tint([61,99,155],[96,163,210],frozen));
+    fill.addColorStop(.84,tint([158,163,213],[167,219,246],frozen));
+    fill.addColorStop(1,'#e9faff');
+    art.beginPath();
+    for(const [cx,cy,l] of contour)art.lineTo(cx-l,cy);
+    for(let j=32;j>=0;j--){const [cx,cy,,r]=contour[j];art.lineTo(cx+r,cy);}
+    art.closePath();art.fillStyle=fill;art.fill();
+    art.strokeStyle='#e2f7ffde';art.lineWidth=1.25;art.stroke();
+    art.clip();silk(contour,.97);
+    art.beginPath();art.moveTo(-width,-length*.74);art.lineTo(0,-length*.62);
+    art.lineTo(width,-length*.79);art.lineTo(0,-length);art.closePath();
+    art.fillStyle='#e8fbff47';art.fill();art.strokeStyle='#f2fbff91';art.stroke();
+    art.restore();
+  });
+  if(front){
+    art.save();art.translate(288,878);art.scale(1,.145);
+    const drift=art.createRadialGradient(0,0,0,0,0,184);
+    drift.addColorStop(0,'#f2faff');drift.addColorStop(.45,'#b8d5fce3');
+    drift.addColorStop(1,'#789ed800');art.fillStyle=drift;
+    art.fillRect(-186,-186,372,372);art.restore();
+  }
+}
+function drawBloom(t){
+  art.clearRect(0,0,W,H);
+  crystalBed(t,false);
+  for(const flower of lilies)stem(flower,t);
+  for(const flower of lilies)lily(flower,t);
+  art.globalAlpha=ease(t/.85);
+  crystalBed(t,true);
+  art.globalAlpha=1;
+}
+function draw(now){
+  const t=reduced?winter:Math.max(0,(now-start)/1000);
+  const elapsed=(now-lastHit)/1000;
+  ctx.drawImage(sky,0,0);
+  if(phase==='growing')constellation(t);
+  if(phase==='growing'){
+    drawBloom(t);
+    if(t>=winter){
+      phase='frozen';touch.disabled=false;guide();
+    }
+  }
+  if(phase==='growing'||phase==='frozen'){
+    ctx.save();
+    if(!reduced && elapsed<.34)ctx.translate(Math.sin(elapsed*55)*4*(1-elapsed/.34)**2,0);
+    ctx.globalCompositeOperation='lighter';
+    ctx.drawImage(bouquet,0,0,W,H);
+    ctx.shadowColor='#81d3ff';ctx.shadowBlur=6;ctx.strokeStyle='#ecfbff';ctx.lineWidth=1.65;
+    for(let j=0;j<cracks.length;j++){
+      if(!reduced && j>=cracks.length-8 && elapsed<.23)ctx.setLineDash([1+280*ease(elapsed/.23),500]);
+      ctx.stroke(cracks[j]);
+    }
+    ctx.restore();
+  }else if(phase==='breaking'){
+    const dt=reduced?1.5:elapsed;
+    if(dt>.85 && gift.hidden){
+      gift.hidden=false;
+      gift.scrollTop=0;
+      gift.focus({preventScroll:true});
+    }
+    if(dt>1.25){
+      phase='card';
+    }else{
+      for(const s of pieces){
+        ctx.save();
+        ctx.translate(s.cx+s.vx*dt,s.cy+s.vy*dt+740*dt*dt);
+        ctx.rotate(dt*s.spin);
+        ctx.translate(-s.cx,-s.cy);
+        ctx.globalAlpha=1-ease(dt/1.23);
+        ctx.clip(s.path);ctx.globalCompositeOperation='lighter';
+        ctx.drawImage(bouquet,s.left*resolution,s.top*resolution,s.width*resolution,s.height*resolution,s.left,s.top,s.width,s.height);
+        ctx.fillStyle='rgba(148,221,255,.09)';ctx.fill(s.path);
+        ctx.strokeStyle='#cef5ff';ctx.stroke(s.path);ctx.restore();
+      }
+    }
+  }
+  if(phase==='burning')burn(now);
+  const clock=reduced?0:now/1000;
+  for(const f of flakes){
+    const y=(f.y+clock*f.speed)%H;
+    const x=f.x+12*Math.sin(clock+f.a);
+    const rise=phase==='growing'?Math.sin(Math.PI*Math.min(1,t/2.6)):0;
+    ctx.fillStyle=(reborn && phase==='growing' && t<2.3?'rgba(255,178,96,':'rgba(211,236,255,')+(.49+.32*Math.sin(clock*2+f.a))+')';
+    ctx.beginPath();
+    ctx.arc(x+(288-x)*rise*.58,y+(880-740*ease(t/2.6)-y)*rise*.8,f.r,0,tau);ctx.fill();
+  }
+  if(phase==='frozen'||phase==='growing'){
+    const glow=reborn?1-ease(t/3):0;
+    if(glow>0){
+      const light=ctx.createRadialGradient(288,877,0,288,877,130);
+      light.addColorStop(0,'rgba(255,180,71,'+glow+')');light.addColorStop(1,'rgba(255,81,10,0)');
+      ctx.fillStyle=light;ctx.fillRect(140,730,296,294);
+    }
+    for(const [x,y] of [[171,663],[465,683],[382,719],[108,788],[288,854],[396,306],[180,555],[305,205]]){
+      const size=9*Math.pow(Math.max(0,Math.sin(clock*2.8+x)),6);
+      ctx.fillStyle='#eaffff';ctx.fillRect(x-size,y,size*2,1);ctx.fillRect(x,y-size,1,size*2);
+    }
+  }
+  requestAnimationFrame(draw);
+}
+paintSky();restart();requestAnimationFrame(draw);
+</script>
+</html>
