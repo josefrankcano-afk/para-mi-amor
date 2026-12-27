@@ -59,7 +59,7 @@ const hint = document.querySelector('#hint');
 const dots = document.querySelector('#dots');
 const gift = document.querySelector('#gift');
 const again = document.querySelector('#again');
-const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const reduced = false;
 const W=576, H=1024, tau=Math.PI*2;
 const bouquet = document.createElement('canvas');
 const density=Math.min(2.5,Math.max(1.5,(devicePixelRatio||1)*Math.min(innerWidth/W,innerHeight/H)));
